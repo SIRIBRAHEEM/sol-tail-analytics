@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatPct, formatPrice, formatUsd, pctClass, sortCoins, topGainers, topLosers, totalMarketCap } from './utils';
+import { formatPct, formatPrice, formatUsd, pctClass, sortCoins, topGainers, topLosers, totalMarketCap, totalVolume } from './utils';
 import type { Coin } from './types';
 
 describe('utils', () => {
@@ -70,5 +70,40 @@ describe('utils', () => {
 
   it('sums market cap', () => {
     expect(totalMarketCap([{ market_cap: 10 }, { market_cap: 5 }])).toBe(15);
+  });
+
+  it('sums volume and tolerates null-ish values', () => {
+    expect(totalVolume([{ total_volume: 10 }, { total_volume: 5 }])).toBe(15);
+    expect(totalMarketCap([{ market_cap: Number.NaN }, { market_cap: 5 }])).toBe(5);
+  });
+
+  it('treats non-finite percent and negative prices as n/a', () => {
+    expect(formatPct(Number.POSITIVE_INFINITY)).toBe('n/a');
+    expect(formatPct(Number.NEGATIVE_INFINITY)).toBe('n/a');
+    expect(pctClass(Number.POSITIVE_INFINITY)).toBe('flat');
+    expect(formatPrice(-5)).toBe('n/a');
+    expect(formatPrice(Number.POSITIVE_INFINITY)).toBe('n/a');
+  });
+
+  it('sorts non-finite values last instead of NaN comparisons', () => {
+    const base = { image: '', market_cap_rank: null, total_volume: 0, price_change_percentage_24h: null } as const;
+    const coins: Coin[] = [
+      { ...base, id: 'a', symbol: 'a', name: 'A', current_price: Number.NaN, market_cap: 30 },
+      { ...base, id: 'b', symbol: 'b', name: 'B', current_price: 1, market_cap: 10 },
+      { ...base, id: 'c', symbol: 'c', name: 'C', current_price: 2, market_cap: 20 },
+    ];
+    expect(sortCoins(coins, 'price', 'asc').map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    expect(sortCoins(coins, 'price', 'desc').map((c) => c.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('sorts by rank ascending with null ranks last', () => {
+    const base = { image: '', total_volume: 0, price_change_percentage_24h: null, current_price: 1, market_cap: 1 } as const;
+    const coins: Coin[] = [
+      { ...base, id: 'a', symbol: 'a', name: 'A', market_cap_rank: null },
+      { ...base, id: 'b', symbol: 'b', name: 'B', market_cap_rank: 7 },
+      { ...base, id: 'c', symbol: 'c', name: 'C', market_cap_rank: 3 },
+    ];
+    expect(sortCoins(coins, 'rank', 'asc').map((c) => c.id)).toEqual(['c', 'b', 'a']);
+    expect(sortCoins(coins, 'rank', 'desc').map((c) => c.id)).toEqual(['b', 'c', 'a']);
   });
 });

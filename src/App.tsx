@@ -9,6 +9,10 @@ import './styles.css';
 
 function TokenAvatar({ coin }: { coin: Coin }) {
   const [failed, setFailed] = useState(false);
+  // Reset the fallback when the coin changes (the chart header reuses
+  // this component across token switches, so a failed image for one
+  // coin must not hide the next coin's image).
+  useEffect(() => { setFailed(false); }, [coin.id, coin.image]);
   if (coin.image && !failed) {
     return <img className="avatar" src={coin.image} alt="" loading="lazy" onError={() => setFailed(true)} />;
   }
@@ -184,6 +188,9 @@ function PriceChart({ prices, symbol }: { prices: [number, number][]; symbol: st
   }
 
   const vals = prices.map((p) => p[1]);
+  // Hover index can outlive a shorter replacement series (range or
+  // token switch, auto-refresh). Clamp it before rendering the tip.
+  const safeHover = hover !== null && hover >= 0 && hover < prices.length ? hover : null;
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -203,12 +210,13 @@ function PriceChart({ prices, symbol }: { prices: [number, number][]; symbol: st
         role="img"
         aria-label={`Price chart for ${symbol}. Low ${formatPrice(Math.min(...vals))}, high ${formatPrice(Math.max(...vals))}.`}
         onPointerMove={onMove}
+        onPointerDown={onMove}
         onPointerLeave={() => setHover(null)}
       />
-      {hover !== null && (
+      {safeHover !== null && (
         <div className="chart-tip" role="status">
-          <b>{formatPrice(prices[hover][1])}</b>
-          <span>{new Date(prices[hover][0]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+          <b>{formatPrice(prices[safeHover][1])}</b>
+          <span>{new Date(prices[safeHover][0]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
         </div>
       )}
       <div className="chart-meta">
@@ -250,14 +258,34 @@ export default function App() {
   const [chartSource, setChartSource] = useState<'live' | 'demo' | null>(null);
 
   useEffect(() => {
-    fetchSolanaMarket()
-      .then((r) => {
-        setData(r);
-        // Default to Solana itself, not the first row by market cap
-        // (that is usually a bridged stablecoin like Tether).
-        setSelected(r.coins.find((c) => c.id === 'solana') ?? r.coins[0] ?? null);
-      })
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    const load = (initial: boolean) => {
+      fetchSolanaMarket()
+        .then((r) => {
+          if (cancelled) return;
+          setData((prev) => {
+            // Never downgrade live data to demo on a transient
+            // refresh failure; keep the last good live snapshot.
+            if (!initial && prev?.source === 'live' && r.source === 'demo') return prev;
+            return r;
+          });
+          setSelected((prev) => {
+            if (initial || !prev) {
+              // Default to Solana itself, not the first row by market
+              // cap (that is usually a bridged stablecoin like Tether).
+              return r.coins.find((c) => c.id === 'solana') ?? r.coins[0] ?? null;
+            }
+            // Keep the user's token, refreshed with fresh numbers.
+            return r.coins.find((c) => c.id === prev.id) ?? prev;
+          });
+        })
+        .finally(() => { if (!cancelled && initial) setLoading(false); });
+    };
+    load(true);
+    // Auto-refresh every 60s (matches the proxy cache window) so the
+    // Updated time and prices stay current without a page reload.
+    const timer = setInterval(() => load(false), 60_000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -413,7 +441,9 @@ export default function App() {
 
             <section className="panel">
               <h2 className="panel-title"><span className="title-dot teal" />Top gainers 24h</h2>
-              {loading ? <Skeleton rows={4} /> : (
+              {loading ? <Skeleton rows={4} /> : gainers.length === 0 ? (
+                <p className="muted small">No gainers in the last 24h.</p>
+              ) : (
                 <ul className="trend">
                   {gainers.map((c) => (
                     <li key={c.id}>
@@ -424,7 +454,9 @@ export default function App() {
                 </ul>
               )}
               <h2 className="panel-title mt"><span className="title-dot rose" />Top losers 24h</h2>
-              {loading ? <Skeleton rows={4} /> : (
+              {loading ? <Skeleton rows={4} /> : losers.length === 0 ? (
+                <p className="muted small">No losers in the last 24h.</p>
+              ) : (
                 <ul className="trend">
                   {losers.map((c) => (
                     <li key={c.id}>
@@ -449,7 +481,7 @@ export default function App() {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search token or symbol" aria-label="Search tokens" />
               </label>
-              <select value={sortKey} onChange={(e) => { setSortKey(e.target.value as SortKey); setSortDir('desc'); }} aria-label="Sort tokens">
+              <select value={sortKey} onChange={(e) => { const k = e.target.value as SortKey; setSortKey(k); setSortDir(k === 'rank' ? 'asc' : 'desc'); }} aria-label="Sort tokens">
                 <option value="mcap">Sort: market cap</option>
                 <option value="volume">Sort: volume</option>
                 <option value="change">Sort: 24h change</option>
@@ -493,7 +525,7 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody>
-                  {coins.map((c, i) => (
+                  {coins.map((c) => (
                     <tr
                       key={c.id}
                       className={selected?.id === c.id ? 'sel' : ''}
@@ -502,7 +534,7 @@ export default function App() {
                       aria-selected={selected?.id === c.id}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(c); } }}
                     >
-                      <td className="muted mono">{c.market_cap_rank ?? i + 1}</td>
+                      <td className="muted mono">{c.market_cap_rank ?? '–'}</td>
                       <td>
                         <span className="token-cell">
                           <TokenAvatar coin={c} />

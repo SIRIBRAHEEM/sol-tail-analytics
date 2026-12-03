@@ -10,7 +10,7 @@ export function formatUsd(value: number | null | undefined, digits = 2): string 
 }
 
 export function formatPrice(value: number): string {
-  if (!Number.isFinite(value)) return 'n/a';
+  if (!Number.isFinite(value) || value < 0) return 'n/a';
   if (value >= 1000) return `$${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
   if (value >= 1) return `$${value.toFixed(2)}`;
   if (value >= 0.01) return `$${value.toFixed(4)}`;
@@ -24,13 +24,13 @@ export function formatPrice(value: number): string {
 }
 
 export function formatPct(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return 'n/a';
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'n/a';
   const sign = value > 0 ? '+' : '';
   return `${sign}${value.toFixed(2)}%`;
 }
 
 export function pctClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return 'flat';
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'flat';
   return value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
 }
 
@@ -51,15 +51,19 @@ export function topLosers<T extends { price_change_percentage_24h: number | null
 export type SortKey = 'rank' | 'price' | 'change1h' | 'change' | 'change7d' | 'mcap' | 'volume';
 
 function sortValue(c: Coin, key: SortKey): number | null {
+  let v: number | null | undefined;
   switch (key) {
-    case 'rank': return c.market_cap_rank;
-    case 'price': return c.current_price;
-    case 'change1h': return c.price_change_percentage_1h_in_currency ?? null;
-    case 'change': return c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h;
-    case 'change7d': return c.price_change_percentage_7d_in_currency ?? null;
-    case 'mcap': return c.market_cap;
-    case 'volume': return c.total_volume;
+    case 'rank': v = c.market_cap_rank; break;
+    case 'price': v = c.current_price; break;
+    case 'change1h': v = c.price_change_percentage_1h_in_currency; break;
+    case 'change': v = c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h; break;
+    case 'change7d': v = c.price_change_percentage_7d_in_currency; break;
+    case 'mcap': v = c.market_cap; break;
+    case 'volume': v = c.total_volume; break;
   }
+  // Treat missing/non-finite values as null so they sort last
+  // instead of producing NaN comparisons.
+  return v === null || v === undefined || !Number.isFinite(v) ? null : v;
 }
 
 export function sortCoins(coins: Coin[], key: SortKey, dir: 'asc' | 'desc'): Coin[] {
