@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatPct, formatPrice, formatUsd, topGainers, topLosers, totalMarketCap } from './utils';
+import { formatPct, formatPrice, formatUsd, pctClass, sortCoins, topGainers, topLosers, totalMarketCap } from './utils';
+import type { Coin } from './types';
 
 describe('utils', () => {
   it('formats large usd values', () => {
@@ -26,7 +27,45 @@ describe('utils', () => {
       { id: 'd', price_change_percentage_24h: null },
     ];
     expect(topGainers(coins, 2).map((c) => c.id)).toEqual(['c', 'a']);
-    expect(topLosers(coins, 2).map((c) => c.id)).toEqual(['b', 'a']);
+    expect(topLosers(coins, 2).map((c) => c.id)).toEqual(['b']);
+  });
+
+  it('gainers never include losers and losers never include gainers', () => {
+    const coins = [
+      { id: 'a', price_change_percentage_24h: -1 },
+      { id: 'b', price_change_percentage_24h: -9 },
+      { id: 'c', price_change_percentage_24h: 0 },
+    ];
+    expect(topGainers(coins, 5)).toEqual([]);
+    expect(topLosers(coins, 5).map((c) => c.id)).toEqual(['b', 'a']);
+  });
+
+  it('formats tiny prices with significant digits', () => {
+    expect(formatPrice(0.0000003142)).toBe('$0.0000003142');
+    expect(formatPrice(0.0026826)).toBe('$0.002683');
+    expect(formatPrice(0)).toBe('$0.00');
+    expect(formatPrice(Number.NaN)).toBe('n/a');
+  });
+
+  it('handles non-finite and nan values', () => {
+    expect(formatUsd(Number.POSITIVE_INFINITY)).toBe('n/a');
+    expect(pctClass(Number.NaN)).toBe('flat');
+    expect(pctClass(null)).toBe('flat');
+  });
+
+  it('sorts coins asc and desc with nulls last', () => {
+    const base = { image: '', market_cap_rank: null, total_volume: 0, price_change_percentage_24h: null } as const;
+    const coins: Coin[] = [
+      { ...base, id: 'a', symbol: 'a', name: 'A', current_price: 3, market_cap: 30 },
+      { ...base, id: 'b', symbol: 'b', name: 'B', current_price: 1, market_cap: 10, price_change_percentage_1h_in_currency: 5 },
+      { ...base, id: 'c', symbol: 'c', name: 'C', current_price: 2, market_cap: 20, price_change_percentage_1h_in_currency: -2 },
+    ];
+    expect(sortCoins(coins, 'price', 'asc').map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    expect(sortCoins(coins, 'price', 'desc').map((c) => c.id)).toEqual(['a', 'c', 'b']);
+    expect(sortCoins(coins, 'mcap', 'asc').map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    // null 1h change stays last in both directions
+    expect(sortCoins(coins, 'change1h', 'desc').map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    expect(sortCoins(coins, 'change1h', 'asc').map((c) => c.id)).toEqual(['c', 'b', 'a']);
   });
 
   it('sums market cap', () => {

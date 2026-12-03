@@ -375,6 +375,18 @@ thead th {
   white-space: nowrap;
 }
 th.num, td.num { text-align: right; }
+.th-sort {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.th-sort:hover { color: var(--violet); }
 td { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; white-space: nowrap; }
 tbody tr { cursor: pointer; transition: background 0.12s ease; }
 tbody tr:last-child td { border-bottom: 0; }

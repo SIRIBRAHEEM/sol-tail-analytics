@@ -1,13 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { fetchChart, fetchSolanaMarket } from './api';
 import type { Coin, MarketResult } from './types';
-import { formatPct, formatPrice, formatUsd, pctClass, topGainers, topLosers, totalMarketCap, totalVolume } from './utils';
+import { formatPct, formatPrice, formatUsd, pctClass, sortCoins, topGainers, topLosers, totalMarketCap, totalVolume } from './utils';
+import type { SortKey } from './utils';
 import './styles.css';
 
 /* ---------- small building blocks ---------- */
 
 function TokenAvatar({ coin }: { coin: Coin }) {
-  if (coin.image) return <img className="avatar" src={coin.image} alt="" loading="lazy" />;
+  const [failed, setFailed] = useState(false);
+  if (coin.image && !failed) {
+    return <img className="avatar" src={coin.image} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  }
   return (
     <span className="avatar avatar-fallback" aria-hidden="true">
       {coin.symbol.slice(0, 2).toUpperCase()}
@@ -180,7 +184,7 @@ function PriceChart({ prices, symbol }: { prices: [number, number][]; symbol: st
   }
 
   const vals = prices.map((p) => p[1]);
-  const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const padL = 8;
@@ -194,12 +198,12 @@ function PriceChart({ prices, symbol }: { prices: [number, number][]; symbol: st
     <div ref={wrapRef} className="chart-wrap">
       <canvas
         ref={canvasRef}
-        style={{ width: size.w, height: size.h }}
+        style={{ width: '100%', height: size.h }}
         className="bigchart"
         role="img"
         aria-label={`Price chart for ${symbol}. Low ${formatPrice(Math.min(...vals))}, high ${formatPrice(Math.max(...vals))}.`}
-        onMouseMove={onMove}
-        onMouseLeave={() => setHover(null)}
+        onPointerMove={onMove}
+        onPointerLeave={() => setHover(null)}
       />
       {hover !== null && (
         <div className="chart-tip" role="status">
@@ -239,41 +243,48 @@ export default function App() {
   const [chart, setChart] = useState<[number, number][]>([]);
   const [days, setDays] = useState(7);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<'mcap' | 'volume' | 'change'>('mcap');
+  const [sortKey, setSortKey] = useState<SortKey>('mcap');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [loading, setLoading] = useState(true);
   const [chartLoading, setChartLoading] = useState(false);
-  const [chartSource, setChartSource] = useState<'live' | 'demo'>('demo');
+  const [chartSource, setChartSource] = useState<'live' | 'demo' | null>(null);
 
   useEffect(() => {
     fetchSolanaMarket()
       .then((r) => {
         setData(r);
-        setSelected(r.coins[0] ?? null);
+        // Default to Solana itself, not the first row by market cap
+        // (that is usually a bridged stablecoin like Tether).
+        setSelected(r.coins.find((c) => c.id === 'solana') ?? r.coins[0] ?? null);
       })
       .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     if (!selected) return;
+    let cancelled = false;
     setChartLoading(true);
-    fetchChart(selected.id, days)
+    fetchChart(selected.id, days, selected.sparkline_in_7d?.price)
       .then((r) => {
+        if (cancelled) return; // a newer token/range request won
         setChart(r.prices);
         setChartSource(r.source);
       })
-      .finally(() => setChartLoading(false));
+      .finally(() => { if (!cancelled) setChartLoading(false); });
+    return () => { cancelled = true; };
   }, [selected, days]);
 
   const coins = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     const filtered = q ? data.coins.filter((c) => c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)) : data.coins;
-    const sorted = [...filtered];
-    if (sort === 'volume') sorted.sort((a, b) => b.total_volume - a.total_volume);
-    else if (sort === 'change') sorted.sort((a, b) => (b.price_change_percentage_24h ?? 0) - (a.price_change_percentage_24h ?? 0));
-    else sorted.sort((a, b) => b.market_cap - a.market_cap);
-    return sorted;
-  }, [data, query, sort]);
+    return sortCoins(filtered, sortKey, sortDir);
+  }, [data, query, sortKey, sortDir]);
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    else { setSortKey(key); setSortDir(key === 'rank' ? 'asc' : 'desc'); }
+  };
 
   const gainers = data ? topGainers(data.coins, 5) : [];
   const losers = data ? topLosers(data.coins, 5) : [];
@@ -370,7 +381,7 @@ export default function App() {
               <PriceChart prices={chart} symbol={selected?.symbol.toUpperCase() ?? ''} />
             )}
             <p className="muted small source-line">
-              Chart source: {chartSource === 'live' ? 'CoinGecko /coins/{id}/market_chart via server proxy' : 'demo sparkline (live proxy unavailable)'}.
+              Chart source: {chartSource === null ? 'loading...' : chartSource === 'live' ? 'CoinGecko /coins/{id}/market_chart via server proxy' : 'demo sparkline (live proxy unavailable)'}.
               {chartLoading && chart.length >= 2 ? ' Updating...' : ''}
             </p>
           </section>
@@ -378,15 +389,24 @@ export default function App() {
           <aside className="side">
             <section className="panel">
               <h2 className="panel-title"><span className="title-dot violet" />Trending on CoinGecko</h2>
-              {loading ? <Skeleton rows={5} /> : (
+              {loading ? <Skeleton rows={5} /> : (data?.trending ?? []).length === 0 ? (
+                <p className="muted small">Trending unavailable right now.</p>
+              ) : (
                 <ul className="trend">
-                  {(data?.trending ?? []).slice(0, 7).map((t, i) => (
-                    <li key={t.id}>
-                      <span className="rank">{i + 1}</span>
-                      <span className="trend-name">{t.name} <em>{t.symbol}</em></span>
-                      <span className="muted mono small">#{t.market_cap_rank ?? 'n/a'}</span>
-                    </li>
-                  ))}
+                  {(data?.trending ?? []).slice(0, 7).map((t, i) => {
+                    const match = data?.coins.find((c) => c.id === t.id);
+                    return (
+                      <li key={t.id}>
+                        <span className="rank">{i + 1}</span>
+                        {match ? (
+                          <button className="link trend-name" onClick={() => pick(match)}>{t.name} <em>{t.symbol}</em></button>
+                        ) : (
+                          <span className="trend-name">{t.name} <em>{t.symbol}</em></span>
+                        )}
+                        <span className="muted mono small">#{t.market_cap_rank ?? 'n/a'}</span>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>
@@ -429,10 +449,12 @@ export default function App() {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search token or symbol" aria-label="Search tokens" />
               </label>
-              <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort tokens">
+              <select value={sortKey} onChange={(e) => { setSortKey(e.target.value as SortKey); setSortDir('desc'); }} aria-label="Sort tokens">
                 <option value="mcap">Sort: market cap</option>
                 <option value="volume">Sort: volume</option>
                 <option value="change">Sort: 24h change</option>
+                <option value="price">Sort: price</option>
+                <option value="rank">Sort: rank</option>
               </select>
             </div>
           </div>
@@ -448,7 +470,27 @@ export default function App() {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th scope="col">#</th><th scope="col">Token</th><th scope="col" className="num">Price</th><th scope="col" className="num">1h</th><th scope="col" className="num">24h</th><th scope="col" className="num">7d</th><th scope="col" className="num">Market cap</th><th scope="col" className="num">Volume 24h</th><th scope="col" className="num">7d trend</th></tr>
+                  <tr>
+                    {([
+                      ['rank', '#', false],
+                      [null, 'Token', false],
+                      ['price', 'Price', true],
+                      ['change1h', '1h', true],
+                      ['change', '24h', true],
+                      ['change7d', '7d', true],
+                      ['mcap', 'Market cap', true],
+                      ['volume', 'Volume 24h', true],
+                      [null, '7d trend', true],
+                    ] as [SortKey | null, string, boolean][]).map(([key, label, num]) => (
+                      <th key={label} scope="col" className={num ? 'num' : ''} aria-sort={key && sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        {key ? (
+                          <button type="button" className="th-sort" onClick={() => toggleSort(key)} aria-label={`Sort by ${label}${sortKey === key ? `, currently ${sortDir === 'asc' ? 'ascending' : 'descending'}` : ''}`}>
+                            {label}{sortKey === key ? <span aria-hidden="true"> {sortDir === 'asc' ? '▲' : '▼'}</span> : ''}
+                          </button>
+                        ) : label}
+                      </th>
+                    ))}
+                  </tr>
                 </thead>
                 <tbody>
                   {coins.map((c, i) => (
