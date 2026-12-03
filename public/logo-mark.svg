@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SOL//TAIL logo mark">
+  <title>SOL//TAIL</title>
+  <defs>
+    <linearGradient id="mark-grad" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#mark-grad)"/>
+  <!-- comet tail strands trailing down-left -->
+  <path d="M19 53.5 C27 47.5 34 40.5 40 33.5" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M16.5 49 C25.5 42 33.5 34.5 41.5 27" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="4" stroke-linecap="round"/>
+  <!-- rising chart line -->
+  <path d="M13 48 C24 41 33 32 42 23 C45 20 47.5 17.5 49.5 15" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+  <!-- comet head -->
+  <circle cx="50.5" cy="13.5" r="5" fill="#ffffff"/>
+  <circle cx="50.5" cy="13.5" r="2.2" fill="#7c3aed"/>
+  <!-- stars -->
+  <circle cx="19" cy="19" r="1.8" fill="#ffffff" fill-opacity="0.85"/>
+  <circle cx="28.5" cy="13.5" r="1.3" fill="#ffffff" fill-opacity="0.55"/>
+</svg>

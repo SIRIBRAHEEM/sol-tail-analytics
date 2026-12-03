@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SOL//TAIL favicon">
+  <title>SOL//TAIL</title>
+  <defs>
+    <linearGradient id="fav-grad" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#fav-grad)"/>
+  <path d="M14 48 C25 40 34 31 43 22 C46 19 48.5 16.5 50 14" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="51" cy="13" r="6" fill="#ffffff"/>
+</svg>
