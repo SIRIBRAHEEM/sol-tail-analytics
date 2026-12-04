@@ -62,8 +62,13 @@ export async function fetchSolanaMarket(): Promise<MarketResult> {
 export async function fetchChart(coinId: string, days: number, sparkline?: number[]): Promise<{ prices: [number, number][]; source: 'live' | 'demo' }> {
   try {
     const data = await getJson<{ prices: [number, number][] }>(`/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${days}`);
-    if (!Array.isArray(data.prices) || data.prices.length === 0) throw new Error('Empty chart response');
-    return { prices: data.prices, source: 'live' };
+    // Keep only well-formed [timestamp, price] pairs: a null or
+    // non-finite point would poison min/max and break the canvas.
+    const clean = Array.isArray(data.prices)
+      ? data.prices.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      : [];
+    if (clean.length === 0) throw new Error('Empty chart response');
+    return { prices: clean, source: 'live' };
   } catch {
     return demoChart(coinId, days, sparkline);
   }

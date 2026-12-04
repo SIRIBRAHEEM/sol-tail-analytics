@@ -25,8 +25,10 @@ export function formatPrice(value: number): string {
 
 export function formatPct(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'n/a';
-  const sign = value > 0 ? '+' : '';
-  return `${sign}${value.toFixed(2)}%`;
+  // Avoid "-0.00%" for tiny negative moves that round to zero.
+  const rounded = Math.round(value * 100) / 100;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toFixed(2)}%`;
 }
 
 export function pctClass(value: number | null | undefined): string {

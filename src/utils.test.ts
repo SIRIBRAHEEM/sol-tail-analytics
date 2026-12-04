@@ -17,6 +17,8 @@ describe('utils', () => {
   it('formats percent with sign', () => {
     expect(formatPct(3.18)).toBe('+3.18%');
     expect(formatPct(-2.4)).toBe('-2.40%');
+    expect(formatPct(-0.001)).toBe('0.00%');
+    expect(formatPct(0)).toBe('0.00%');
   });
 
   it('ranks gainers and losers', () => {

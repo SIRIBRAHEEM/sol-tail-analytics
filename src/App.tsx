@@ -34,8 +34,10 @@ function PctPill({ value }: { value: number | null | undefined }) {
   );
 }
 
-function Sparkline({ prices, up }: { prices: number[]; up: boolean }) {
+function Sparkline({ prices: rawPrices, up }: { prices: number[]; up: boolean }) {
   const gid = useId().replace(/[:]/g, '');
+  // Drop non-finite points so one bad value cannot blank the sparkline.
+  const prices = rawPrices.filter((p) => Number.isFinite(p));
   if (prices.length < 2) return <span className="muted small">no data</span>;
   const w = 104;
   const h = 32;
@@ -305,7 +307,7 @@ export default function App() {
   const coins = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
-    const filtered = q ? data.coins.filter((c) => c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)) : data.coins;
+    const filtered = q ? data.coins.filter((c) => (c.name ?? '').toLowerCase().includes(q) || (c.symbol ?? '').toLowerCase().includes(q)) : data.coins;
     return sortCoins(filtered, sortKey, sortDir);
   }, [data, query, sortKey, sortDir]);
 

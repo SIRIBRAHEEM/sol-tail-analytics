@@ -53,13 +53,16 @@ function buildParams(path, query) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader('x-content-type-options', 'nosniff');
   if (req.method !== 'GET') {
+    res.setHeader('cache-control', 'no-store');
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
 
   const key = (process.env.COINGECKO_API_KEY || '').trim();
   if (!key) {
+    res.setHeader('cache-control', 'no-store');
     res.status(500).json({ error: 'Server API key is not configured' });
     return;
   }
@@ -68,6 +71,7 @@ export default async function handler(req, res) {
   const path = rawPath.replace(/^\/+/, '').replace(/\/+$/, '');
 
   if (!path || path.includes('..') || path.includes('\\') || path.includes('?') || path.includes('&') || !isAllowed(path)) {
+    res.setHeader('cache-control', 'no-store');
     res.status(400).json({ error: 'Path not allowed' });
     return;
   }
@@ -77,20 +81,36 @@ export default async function handler(req, res) {
   const qs = params.toString();
   const url = `${BASE}/${path}${qs ? `?${qs}` : ''}`;
 
+  // Hard upstream timeout so a hung CoinGecko connection cannot pin
+  // the serverless function until the platform kills it.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const upstream = await fetch(url, {
       headers: {
         'x-cg-pro-api-key': key,
         accept: 'application/json',
       },
+      signal: controller.signal,
     });
-    const body = await upstream.text();
+    clearTimeout(timer);
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    if (upstream.ok) {
-      res.setHeader('cache-control', 'public, s-maxage=60, stale-while-revalidate=120');
+    if (!upstream.ok) {
+      // Do not forward the upstream error body verbatim: it can be an
+      // HTML challenge page or carry provider detail. Return a
+      // generic JSON error instead (429 stays 429 so the app can
+      // tell rate limiting apart), and never cache errors.
+      res.setHeader('cache-control', 'no-store');
+      const status = upstream.status === 429 ? 429 : 502;
+      res.status(status).json({ error: 'CoinGecko request failed with status ' + upstream.status });
+      return;
     }
-    res.status(upstream.status).send(body);
+    const body = await upstream.text();
+    res.setHeader('cache-control', 'public, s-maxage=60, stale-while-revalidate=120');
+    res.status(200).send(body);
   } catch {
+    clearTimeout(timer);
+    res.setHeader('cache-control', 'no-store');
     res.status(502).json({ error: 'Upstream request failed' });
   }
 }
